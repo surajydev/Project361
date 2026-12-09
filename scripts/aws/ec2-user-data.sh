@@ -18,3 +18,6 @@ chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
 
 # CloudWatch agent (configure later with scripts/cloudwatch-agent-config.json)
 dnf install -y amazon-cloudwatch-agent || true
+# The agent runs as "cwagent"; system logs such as /var/log/cloud-init-output.log
+# are root:adm 0640, so cwagent needs the adm group to read and ship them.
+usermod -aG adm cwagent || true

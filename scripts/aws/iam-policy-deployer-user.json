@@ -144,7 +144,8 @@
         "cloudwatch:ListMetrics",
         "cloudwatch:PutDashboard",
         "cloudwatch:GetDashboard",
-        "cloudwatch:DeleteDashboards"
+        "cloudwatch:DeleteDashboards",
+        "cloudwatch:GetMetricWidgetImage"
       ],
       "Resource": "*"
     },
