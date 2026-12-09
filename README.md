@@ -215,6 +215,12 @@ git push -u origin main
 **Webhook:** repo → Settings → Webhooks → `https://<public-jenkins>/github-webhook/` (Jenkins must be publicly
 reachable — otherwise use the job's *Poll SCM* fallback). See [docs/JENKINS_CICD.md §6–7](docs/JENKINS_CICD.md#6-github-webhook).
 
+**Current setup (AWS):** this repository's webhook calls Jenkins on the EC2 host (`http://<ec2-ip>:8081/github-webhook/`;
+the security group allows port 8081 only from the admin IP and GitHub's published hook ranges). Every push to `main`
+runs the `taskmgr-pipeline` job: lint → unit tests → MySQL integration tests → build images tagged `<build>-<sha>` →
+deploy → verify. The triggers are declared in the `Jenkinsfile` (`githubPush()` plus `pollSCM` every 5 minutes as a
+fallback). Jenkins setup on EC2: [jenkins/docker-compose.ec2.yml](jenkins/docker-compose.ec2.yml).
+
 ## 16. Docker Swarm
 
 ```powershell
