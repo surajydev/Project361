@@ -1,0 +1,27 @@
+# Throwaway MySQL used ONLY by the backend integration tests.
+# It has its own project name, its own database (task_db_test) and NO volume,
+# so it can never touch the real application data.
+#
+#   docker compose -f docker-compose.test.yml up -d --wait
+#   cd backend && npm run test:integration      (see backend/.env.test.example)
+#   docker compose -f docker-compose.test.yml down
+name: taskmgr-test
+
+services:
+  mysql-test:
+    image: mysql:8.4
+    environment:
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+      MYSQL_DATABASE: task_db_test
+      MYSQL_USER: taskuser_test
+      MYSQL_PASSWORD: test_only_password   # throwaway, test-only credential
+    ports:
+      - "127.0.0.1:3307:3306"
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u taskuser_test -ptest_only_password --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s

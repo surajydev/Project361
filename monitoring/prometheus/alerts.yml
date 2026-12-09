@@ -1,0 +1,71 @@
+groups:
+  - name: taskmgr-application
+    rules:
+      - alert: BackendDown
+        expr: up{job="taskmgr-backend"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Backend {{ $labels.instance }} is down"
+          description: "Prometheus could not scrape the backend for more than 1 minute."
+
+      - alert: DatabaseUnavailable
+        expr: app_database_up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Backend cannot reach MySQL"
+          description: "app_database_up has been 0 for more than 1 minute on {{ $labels.instance }}."
+
+      - alert: HighErrorRate
+        expr: |
+          sum(rate(http_requests_total{status_code=~"5.."}[5m]))
+            / clamp_min(sum(rate(http_requests_total[5m])), 0.001) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "More than 5% of requests are failing with 5xx"
+          description: "5xx ratio is {{ $value | humanizePercentage }} over the last 5 minutes."
+
+      - alert: HighLatencyP95
+        expr: histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket[5m]))) > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "p95 API latency above 1 second"
+          description: "95th percentile latency is {{ $value | humanizeDuration }}."
+
+      - alert: BackendHighMemory
+        expr: process_resident_memory_bytes{job="taskmgr-backend"} > 400 * 1024 * 1024
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Backend memory above 400 MB"
+          description: "Resident memory is {{ $value | humanize1024 }}B on {{ $labels.instance }}."
+
+  - name: taskmgr-host
+    rules:
+      - alert: HostHighCpu
+        expr: 100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Host CPU above 85%"
+          description: "CPU usage is {{ $value | printf \"%.0f\" }}% on {{ $labels.instance }}."
+
+      - alert: HostLowDiskSpace
+        expr: |
+          (node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs"}
+            / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs"}) < 0.10
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Less than 10% disk space left"
+          description: "{{ $labels.mountpoint }} on {{ $labels.instance }} has {{ $value | humanizePercentage }} free."

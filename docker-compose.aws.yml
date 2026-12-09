@@ -1,0 +1,77 @@
+# =============================================================================
+# AWS EC2 deployment using Amazon RDS for MySQL (no local MySQL container).
+# Standalone file - do NOT combine with docker-compose.yml.
+#
+# On the EC2 instance (see docs/AWS_DEPLOYMENT.md):
+#   cp .env.aws.example .env          # fill in RDS endpoint, password, image tags
+#   curl -fsSL -o certs/rds-global-bundle.pem https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem
+#   docker compose -f docker-compose.aws.yml pull
+#   docker compose -f docker-compose.aws.yml up -d --wait
+#
+# Images are pulled from Docker Hub (pushed by Jenkins). Container logs go to
+# CloudWatch Logs via the awslogs driver using the EC2 instance's IAM role
+# (no access keys on the server).
+# =============================================================================
+name: taskmgr
+
+x-cloudwatch-logging: &cloudwatch-logging
+  driver: awslogs
+  options:
+    awslogs-region: ${AWS_REGION:?Set AWS_REGION}
+    awslogs-group: ${CLOUDWATCH_LOG_GROUP:-/taskmgr/app}
+    awslogs-create-group: "true"
+    tag: "{{.Name}}"
+
+services:
+  backend:
+    image: ${BACKEND_IMAGE:?Set BACKEND_IMAGE, e.g. yourname/taskmgr-backend}:${BACKEND_TAG:-${IMAGE_TAG:?Set IMAGE_TAG}}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      DB_HOST: ${DB_HOST:?Set DB_HOST to the RDS endpoint}
+      DB_PORT: ${DB_PORT:-3306}
+      DB_NAME: ${DB_NAME:-task_db}
+      DB_USER: ${DB_USER:-taskuser}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+      DB_SSL: "true"
+      DB_SSL_CA_FILE: /certs/rds-global-bundle.pem
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}
+      APP_VERSION: ${APP_VERSION:-1.0.0}
+      IMAGE_TAG: ${BACKEND_TAG:-${IMAGE_TAG}}
+      GIT_COMMIT: ${GIT_COMMIT:-}
+      BUILD_NUMBER: ${BUILD_NUMBER:-}
+      DEPLOYED_AT: ${DEPLOYED_AT:-}
+      DEPLOY_PLATFORM: aws-ec2-rds
+      JENKINS_PUBLIC_URL: ${JENKINS_PUBLIC_URL:-}
+      AWS_REGION: ${AWS_REGION}
+      CLOUDWATCH_LOG_GROUP: ${CLOUDWATCH_LOG_GROUP:-/taskmgr/app}
+    volumes:
+      - ./certs:/certs:ro
+    ports:
+      - "127.0.0.1:5000:5000"
+    networks: [app_net]
+    logging: *cloudwatch-logging
+
+  frontend:
+    image: ${FRONTEND_IMAGE:?Set FRONTEND_IMAGE}:${FRONTEND_TAG:-${IMAGE_TAG}}
+    restart: unless-stopped
+    networks: [app_net]
+    logging: *cloudwatch-logging
+
+  proxy:
+    image: ${PROXY_IMAGE:?Set PROXY_IMAGE}:${PROXY_TAG:-${IMAGE_TAG}}
+    restart: unless-stopped
+    ports:
+      # Security group should allow 80 only from the IPs that need access.
+      - "80:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    networks: [app_net]
+    logging: *cloudwatch-logging
+
+networks:
+  app_net:
+    name: taskmgr_app_net

@@ -1,0 +1,37 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ContainerLogsToCloudWatch",
+      "Effect": "Allow",
+      "Action": ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents", "logs:DescribeLogStreams", "logs:PutRetentionPolicy"],
+      "Resource": "arn:aws:logs:REGION:ACCOUNT_ID:log-group:/taskmgr/*"
+    },
+    {
+      "Sid": "CloudWatchAgentMetrics",
+      "Effect": "Allow",
+      "Action": ["cloudwatch:PutMetricData"],
+      "Resource": "*",
+      "Condition": { "StringEquals": { "cloudwatch:namespace": "TaskMgr/EC2" } }
+    },
+    {
+      "Sid": "CloudWatchAgentDescribe",
+      "Effect": "Allow",
+      "Action": ["ec2:DescribeTags", "ec2:DescribeVolumes"],
+      "Resource": "*"
+    },
+    {
+      "Sid": "BackupUploadOnly",
+      "Effect": "Allow",
+      "Action": ["s3:PutObject", "s3:GetObject"],
+      "Resource": "arn:aws:s3:::BUCKET_NAME/backups/*"
+    },
+    {
+      "Sid": "BackupListPrefix",
+      "Effect": "Allow",
+      "Action": ["s3:ListBucket"],
+      "Resource": "arn:aws:s3:::BUCKET_NAME",
+      "Condition": { "StringLike": { "s3:prefix": ["backups/*"] } }
+    }
+  ]
+}

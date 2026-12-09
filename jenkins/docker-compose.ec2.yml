@@ -1,0 +1,40 @@
+# =============================================================================
+# Jenkins on the EC2 application host (overlay for jenkins/docker-compose.yml).
+#
+#   sudo DOCKER_GID=$(getent group docker | cut -d: -f3) \
+#     docker compose -f jenkins/docker-compose.yml -f jenkins/docker-compose.ec2.yml up -d --build
+#
+# Differences from the local setup:
+#  * UI published on 8081 for the security group (allow it only from your IP).
+#  * jenkins_home is bind-mounted at the SAME path on the host. The pipeline
+#    drives the host Docker daemon, which resolves bind mounts (e.g.
+#    ./monitoring/prometheus/prometheus.yml) against HOST paths; identical paths
+#    make the Jenkins workspace valid on both sides.
+#  * Linux docker.sock belongs to the "docker" group (not root as on Docker Desktop).
+#  * COMPOSE_FILE makes every "docker compose" call in the pipeline manage the
+#    app, the monitoring stack and CloudWatch logging, so --remove-orphans keeps
+#    Prometheus/Grafana and container logs keep flowing to CloudWatch.
+#  * The setup wizard is skipped; init.groovy.d/ creates the admin user, the
+#    .env credential and the pipeline job (see jenkins/init.groovy.d/).
+#  * Source: the GitHub repository named in $JENKINS_HOME/taskmgr-setup/repo-url.
+#    A GitHub webhook to http://<host>:8081/github-webhook/ starts a build on
+#    every push (the security group must allow GitHub's hook IP ranges on 8081);
+#    polling every 5 minutes is the fallback. Without repo-url, a bare repository
+#    on the host (/srv/git/taskmgr.git) is polled every minute.
+# =============================================================================
+services:
+  jenkins:
+    ports: !override
+      - "8081:8080"
+    volumes:
+      - /var/jenkins_home:/var/jenkins_home
+      - /srv/git:/srv/git:ro
+    group_add: !override
+      - "${DOCKER_GID:-993}"
+    environment:
+      JAVA_OPTS: >-
+        -Xmx512m
+        -Djenkins.install.runSetupWizard=false
+        -Dhudson.plugins.git.GitSCM.ALLOW_LOCAL_CHECKOUT=true
+      COMPOSE_FILE: docker-compose.yml:docker-compose.monitoring.yml:docker-compose.cloudwatch.yml
+      DEPLOY_PLATFORM: aws-ec2 (jenkins + docker-compose)

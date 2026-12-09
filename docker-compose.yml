@@ -1,0 +1,127 @@
+# =============================================================================
+# DevOps Task Management System - local / single-host deployment
+#
+#   copy .env.example .env        (then set the passwords in .env)
+#   docker compose up -d --build --wait
+#   open http://localhost:8080
+#
+# Services: proxy (Nginx) -> frontend (static React) + backend (Express) -> mysql
+# Only the proxy is published publicly. The backend is published on 127.0.0.1
+# for debugging and Jenkins health checks. MySQL is never published.
+# =============================================================================
+name: taskmgr
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Set DB_ROOT_PASSWORD in .env (copy .env.example)}
+      MYSQL_DATABASE: ${DB_NAME:-task_db}
+      MYSQL_USER: ${DB_USER:-taskuser}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env (copy .env.example)}
+    volumes:
+      - db_data:/var/lib/mysql
+    networks:
+      - data_net
+    healthcheck:
+      # $$ = literal $ so the variable is expanded inside the container.
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+    logging: *default-logging
+
+  backend:
+    build:
+      context: ./backend
+      target: runtime
+      args:
+        APP_VERSION: ${APP_VERSION:-1.0.0}
+        GIT_COMMIT: ${GIT_COMMIT:-unknown}
+    image: ${BACKEND_IMAGE:-taskmgr-backend}:${BACKEND_TAG:-${IMAGE_TAG:-local}}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: 5000
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME:-task_db}
+      DB_USER: ${DB_USER:-taskuser}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-300}
+      # Deployment metadata (set by Jenkins; empty = shown as "not provided")
+      APP_VERSION: ${APP_VERSION:-1.0.0}
+      IMAGE_TAG: ${BACKEND_TAG:-${IMAGE_TAG:-}}
+      GIT_COMMIT: ${GIT_COMMIT:-}
+      BUILD_NUMBER: ${BUILD_NUMBER:-}
+      DEPLOYED_AT: ${DEPLOYED_AT:-}
+      DEPLOYED_BY: ${DEPLOYED_BY:-}
+      DEPLOY_PLATFORM: ${DEPLOY_PLATFORM:-docker-compose}
+      JENKINS_PUBLIC_URL: ${JENKINS_PUBLIC_URL:-}
+      # Optional live check, e.g. http://host.docker.internal:8081 when Jenkins
+      # runs on the same host (see extra_hosts below).
+      JENKINS_INTERNAL_URL: ${JENKINS_INTERNAL_URL:-}
+      AWS_REGION: ${AWS_REGION:-}
+      CLOUDWATCH_LOG_GROUP: ${CLOUDWATCH_LOG_GROUP:-}
+    # Lets the backend reach services published on the host (e.g. Jenkins on
+    # :8081) on Linux; Docker Desktop provides this name already.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-5000}:5000"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - app_net
+      - data_net
+    logging: *default-logging
+
+  frontend:
+    build:
+      context: ./frontend
+      target: runtime
+      args:
+        APP_VERSION: ${APP_VERSION:-1.0.0}
+        GIT_COMMIT: ${GIT_COMMIT:-unknown}
+    image: ${FRONTEND_IMAGE:-taskmgr-frontend}:${FRONTEND_TAG:-${IMAGE_TAG:-local}}
+    restart: unless-stopped
+    networks:
+      - app_net
+    logging: *default-logging
+
+  proxy:
+    build:
+      context: ./nginx
+    image: ${PROXY_IMAGE:-taskmgr-proxy}:${PROXY_TAG:-${IMAGE_TAG:-local}}
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    networks:
+      - app_net
+    logging: *default-logging
+
+volumes:
+  db_data:
+    name: taskmgr_db_data
+
+networks:
+  app_net:
+    name: taskmgr_app_net
+  data_net:
+    name: taskmgr_data_net
+    internal: true   # MySQL has no route to the outside world

@@ -1,0 +1,33 @@
+# =============================================================================
+# Overlay: ship the application containers' logs to Amazon CloudWatch Logs.
+# Use on an EC2 host whose instance role allows logs:CreateLogStream and
+# logs:PutLogEvents (e.g. AWS managed CloudWatchAgentServerPolicy). No access
+# keys are needed: the Docker daemon uses the instance role via IMDSv2.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.monitoring.yml \
+#                  -f docker-compose.cloudwatch.yml up -d --build --wait
+#
+# Each container writes to its own log stream (tag = container name) in the
+# log group ${CLOUDWATCH_LOG_GROUP} (default /taskmgr/app). Note: with the
+# awslogs driver "docker compose logs" no longer shows output; read the logs in
+# the CloudWatch console or with "aws logs tail /taskmgr/app --follow".
+# =============================================================================
+x-cloudwatch-logging: &cloudwatch-logging
+  driver: awslogs
+  options:
+    awslogs-region: ${AWS_REGION:?Set AWS_REGION}
+    awslogs-group: ${CLOUDWATCH_LOG_GROUP:-/taskmgr/app}
+    awslogs-create-group: "true"
+    tag: "{{.Name}}"
+    mode: non-blocking
+    max-buffer-size: 4m
+
+services:
+  mysql:
+    logging: *cloudwatch-logging
+  backend:
+    logging: *cloudwatch-logging
+  frontend:
+    logging: *cloudwatch-logging
+  proxy:
+    logging: *cloudwatch-logging

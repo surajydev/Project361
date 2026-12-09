@@ -1,0 +1,159 @@
+# =============================================================================
+# Docker Swarm stack - designed for a multi-node Linux Swarm (e.g. 1 manager +
+# 2 workers on EC2). It also runs on a single-node Swarm (Docker Desktop) for a
+# functional demo; see docs/SWARM_ORCHESTRATION.md for limitations.
+#
+# Prerequisites (on a manager node):
+#   docker swarm init
+#   docker node update --label-add taskmgr.db=true <node-that-stores-the-db>
+#   printf '%s' 'your-app-password'  | docker secret create taskmgr_db_password -
+#   printf '%s' 'your-root-password' | docker secret create taskmgr_db_root_password -
+#   Images must be in a registry all nodes can pull from (Docker Hub), e.g.
+#   BACKEND_IMAGE=yourname/taskmgr-backend IMAGE_TAG=12-a1b2c3d
+#
+# Deploy (stack deploy does not read .env; export variables first):
+#   docker stack deploy -c swarm/docker-stack.yml taskmgr
+#   (or use scripts/swarm-deploy.sh / scripts/swarm-deploy.ps1)
+# =============================================================================
+
+x-backend-image: &backend_image ${BACKEND_IMAGE:-taskmgr-backend}:${BACKEND_TAG:-${IMAGE_TAG:-local}}
+
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: task_db
+      MYSQL_USER: taskuser
+      MYSQL_PASSWORD_FILE: /run/secrets/taskmgr_db_password
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/taskmgr_db_root_password
+    secrets:
+      - taskmgr_db_password
+      - taskmgr_db_root_password
+    volumes:
+      - db_data:/var/lib/mysql
+    networks:
+      - data_net
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p\"$$(cat /run/secrets/taskmgr_db_root_password)\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    deploy:
+      replicas: 1   # a stateful single-writer database is NOT replicated by Swarm
+      placement:
+        # Pin to the node that holds the volume, otherwise data would "move".
+        constraints:
+          - node.labels.taskmgr.db == true
+      restart_policy:
+        condition: on-failure
+        delay: 10s
+      resources:
+        limits:
+          memory: 768M
+
+  backend:
+    image: *backend_image
+    environment:
+      NODE_ENV: production
+      DB_HOST: mysql
+      DB_NAME: task_db
+      DB_USER: taskuser
+      DB_PASSWORD_FILE: /run/secrets/taskmgr_db_password
+      SEED_DEMO_DATA: "${SEED_DEMO_DATA:-false}"
+      IMAGE_TAG: ${BACKEND_TAG:-${IMAGE_TAG:-local}}
+      GIT_COMMIT: ${GIT_COMMIT:-}
+      DEPLOY_PLATFORM: docker-swarm
+      DEPLOYED_AT: ${DEPLOYED_AT:-}
+    secrets:
+      - taskmgr_db_password
+    networks:
+      - app_net
+      - data_net
+    # The image's HEALTHCHECK (/api/health) is used by Swarm to decide when a
+    # new replica is ready during rolling updates.
+    deploy:
+      replicas: 2
+      update_config:
+        parallelism: 1          # replace one replica at a time
+        delay: 10s
+        order: start-first      # start the new replica before stopping the old one
+        monitor: 30s            # watch new replicas for 30s
+        failure_action: rollback
+        max_failure_ratio: 0
+      rollback_config:
+        parallelism: 1
+        order: start-first
+      restart_policy:
+        condition: any
+        delay: 5s
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
+
+  frontend:
+    image: ${FRONTEND_IMAGE:-taskmgr-frontend}:${FRONTEND_TAG:-${IMAGE_TAG:-local}}
+    networks:
+      - app_net
+    deploy:
+      replicas: 2
+      update_config:
+        parallelism: 1
+        delay: 5s
+        order: start-first
+        failure_action: rollback
+      restart_policy:
+        condition: any
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 64M
+
+  proxy:
+    image: ${PROXY_IMAGE:-taskmgr-proxy}:${PROXY_TAG:-${IMAGE_TAG:-local}}
+    configs:
+      - source: nginx_conf
+        target: /etc/nginx/nginx.conf
+    ports:
+      # Routing mesh: port 8080 is open on every Swarm node.
+      - target: 8080
+        published: ${APP_PORT:-8080}
+        protocol: tcp
+        mode: ingress
+    networks:
+      - app_net
+    deploy:
+      replicas: 2
+      update_config:
+        parallelism: 1
+        order: start-first
+        failure_action: rollback
+      restart_policy:
+        condition: any
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 64M
+
+configs:
+  nginx_conf:
+    # Configs are immutable: bump NGINX_CONF_VERSION when nginx.swarm.conf changes.
+    name: taskmgr_nginx_conf_${NGINX_CONF_VERSION:-v1}
+    file: ../nginx/nginx.swarm.conf
+
+secrets:
+  taskmgr_db_password:
+    external: true
+  taskmgr_db_root_password:
+    external: true
+
+volumes:
+  db_data:
+
+networks:
+  app_net:
+    driver: overlay
+  data_net:
+    driver: overlay
+    internal: true

@@ -1,0 +1,26 @@
+# Local Jenkins for the demonstration (separate from the application stack).
+#   docker compose -f jenkins/docker-compose.yml up -d --build
+#   open http://localhost:8081
+#   initial admin password:
+#   docker compose -f jenkins/docker-compose.yml exec jenkins cat /var/jenkins_home/secrets/initialAdminPassword
+name: taskmgr-jenkins
+
+services:
+  jenkins:
+    build: .
+    image: taskmgr-jenkins:local
+    restart: unless-stopped
+    # Port 8080 is used by the application proxy, so Jenkins UI is on 8081.
+    ports:
+      - "127.0.0.1:8081:8080"
+    volumes:
+      - jenkins_home:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock
+    # Docker Desktop's socket is owned by root:root inside containers; granting
+    # group 0 lets the jenkins user use it without running Jenkins as root.
+    group_add:
+      - "0"
+
+volumes:
+  jenkins_home:
+    name: taskmgr_jenkins_home
