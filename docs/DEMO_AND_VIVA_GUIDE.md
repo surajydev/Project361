@@ -619,7 +619,7 @@ After a **start**, everything (app, monitoring, Jenkins, CloudWatch agent) comes
 |---|---|---|
 | 0–1 | Architecture diagram (report Figure 1) | "React + Express + MySQL in Docker behind Nginx on EC2; Jenkins deploys; Prometheus/Grafana + CloudWatch monitor." |
 | 1–3 | **App → Dashboard**, then **Tasks**: create a task with empty title (validation), then a real one with a past due date (Overdue badge), change status in the list, open detail, delete with confirmation | "Every action is a REST call through Nginx to Express, validated, then stored in MySQL with parameterised SQL." |
-| 3–4 | **DevOps Status** page | "Real data: the running image tag 3-7ccdb5d came from Jenkins build #3; Prometheus, Grafana, Jenkins are checked live; CloudWatch links to the console." |
+| 3–4 | **DevOps Status** page | "Real data: the image tag (e.g. `4-b865726` = Jenkins build 4, commit b865726) and build number were set by the last Jenkins deployment – they change with every push; Prometheus, Grafana, Jenkins are checked live; CloudWatch links to the console." |
 | 4–6 | **Push a small change** → **Jenkins** stage view → back to DevOps page (new tag) | "The webhook started the pipeline; 52 tests ran; images were built and deployed automatically." *(or show build #3 "Started by GitHub push" if time is short)* |
 | 6–8 | **CloudWatch → Dashboards → TaskMgr**; then **Alarms**; then **Log groups → /taskmgr/app → backend stream** | "Logs become metrics through metric filters; six alarms e-mail me through SNS; Logs Insights shows busiest endpoints and errors." |
 | 8–9 | **Grafana** (through the tunnel) | "Prometheus scrapes the app's /metrics every 15 s – request rate, latency, tasks by status, host and container usage." |
