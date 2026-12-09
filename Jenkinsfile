@@ -25,6 +25,15 @@ pipeline {
         string(name: 'DOCKERHUB_NAMESPACE', defaultValue: '', description: 'Docker Hub user/organisation, e.g. "yourname". Empty = local image names only')
     }
 
+    // Declared here (not only in the job UI) so they are version-controlled and
+    // re-registered on every run. githubPush() needs a GitHub webhook to
+    // http://<jenkins>:8081/github-webhook/; pollSCM is the fallback if a
+    // webhook delivery is missed or Jenkins is not reachable from GitHub.
+    triggers {
+        githubPush()
+        pollSCM('H/5 * * * *')
+    }
+
     environment {
         COMPOSE_PROJECT_NAME = 'taskmgr'
         APP_VERSION          = '1.0.0'
