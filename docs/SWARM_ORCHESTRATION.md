@@ -30,31 +30,94 @@
 * Nginx `proxy_pass` uses a variable + `resolver 127.0.0.11`, so it re-resolves names and opens a new upstream
   connection per request — successive API calls land on different replicas.
 * The **routing mesh** makes port 8080 reachable on *every* node, even nodes without a proxy task.
-* Only replicas whose image `HEALTHCHECK` passes receive traffic and count as "running" during updates.
+* Only replicas whose health check passes receive traffic and count as "running" during updates. The backend's
+  check is defined in the stack file (not only in the image), so it also applies to a broken image.
 * Every backend response carries `X-Served-By: <container hostname>`; the DevOps page's *Load-balancing probe*
   sends 12 requests and shows how many each replica answered.
 
-## 3. Multi-node deployment (Linux, e.g. 3 × EC2 t3.small)
+## 3. Multi-node cluster on AWS EC2 (live)
 
-Security group between the nodes: TCP 2377 (cluster management, managers), TCP/UDP 7946 (node gossip), UDP 4789 (overlay VXLAN). Public: 8080 (or 80) only.
+The stack runs on a real three-node Swarm in `ap-south-1`, next to the Compose deployment:
+
+| Node | Instance | Role |
+|------|----------|------|
+| `taskmgr-devops` (172.31.44.219) | c7i-flex.large (the existing server) | **manager / leader**, database node (`taskmgr.db=true`), private registry |
+| `taskmgr-swarm-worker-1` | t3.micro | worker |
+| `taskmgr-swarm-worker-2` | t3.micro | worker |
+
+* **Stack name `taskswarm`, port 8080.** The Compose project on the same host is called `taskmgr`; a stack with that
+  name would reuse its networks and, worse, its database volume `taskmgr_db_data`. The Swarm stack therefore has its
+  own networks (`taskswarm_*`) and its own database volume, and the live site on port 80 is not affected.
+* **Images come from a private registry.** An image built on the manager does not exist on the workers. A `registry:2`
+  service is published on port 5000; through the routing mesh `127.0.0.1:5000` reaches it from every node, and
+  Docker accepts plain HTTP for localhost, so no TLS setup is needed.
+* **Security group:** TCP 2377 (cluster management), TCP/UDP 7946 (gossip) and UDP 4789 (overlay VXLAN) are allowed
+  **only between members of the same security group**; port 8080 only from the admin IP.
+
+### How it was built
 
 ```bash
-# manager
+# 1. security group: Swarm ports from the SG itself, 8080 from the admin IP
+aws ec2 authorize-security-group-ingress --group-id <sg> --ip-permissions   'IpProtocol=tcp,FromPort=2377,ToPort=2377,UserIdGroupPairs=[{GroupId=<sg>}]'   'IpProtocol=tcp,FromPort=7946,ToPort=7946,UserIdGroupPairs=[{GroupId=<sg>}]'   'IpProtocol=udp,FromPort=7946,ToPort=7946,UserIdGroupPairs=[{GroupId=<sg>}]'   'IpProtocol=udp,FromPort=4789,ToPort=4789,UserIdGroupPairs=[{GroupId=<sg>}]'   'IpProtocol=tcp,FromPort=8080,ToPort=8080,IpRanges=[{CidrIp=<admin-ip>/32}]'
+
+# 2. two workers (Docker + 1 GB swap via user data), tagged Project=taskmgr
+aws ec2 run-instances --image-id <al2023-ami> --instance-type t3.micro --count 2   --key-name taskmgr-key --subnet-id <subnet> --security-group-ids <sg>   --user-data file://scripts/aws/swarm-worker-user-data.sh   --metadata-options HttpTokens=required   --tag-specifications 'ResourceType=instance,Tags=[{Key=Project,Value=taskmgr},{Key=Role,Value=swarm-worker}]'
+
+# 3. manager
 docker swarm init --advertise-addr <manager-private-ip>
-docker swarm join-token worker              # copy the printed command
-# each worker
-docker swarm join --token <token> <manager-private-ip>:2377
-# manager
-docker node ls
-docker node update --label-add taskmgr.db=true <manager-hostname>
-printf '%s' '<app-db-password>'  | docker secret create taskmgr_db_password -
-printf '%s' '<root-db-password>' | docker secret create taskmgr_db_root_password -
-export BACKEND_IMAGE=yourname/taskmgr-backend FRONTEND_IMAGE=yourname/taskmgr-frontend PROXY_IMAGE=yourname/taskmgr-proxy IMAGE_TAG=<tag>
-docker stack deploy -c swarm/docker-stack.yml --with-registry-auth taskmgr
+docker swarm join-token -q worker
+# 4. each worker
+sudo docker swarm join --token <token> <manager-private-ip>:2377
+
+# 5. manager: registry, image push, secrets, label and deploy in one script
+git clone https://github.com/surajydev/Project361.git ~/swarm-src && cd ~/swarm-src
+./scripts/aws/swarm-ec2-deploy.sh 8-8db6344        # tag of the images Jenkins built
 ```
 
-(`scripts/swarm-deploy.sh` does the label/secrets/deploy steps using `.env`.)
-Images must come from a registry all nodes can reach (Docker Hub): a locally built image exists only on the node that built it.
+[scripts/aws/swarm-ec2-deploy.sh](../scripts/aws/swarm-ec2-deploy.sh) creates the registry service if needed, pushes
+`taskmgr-*:<tag>` to it, creates the two DB secrets from the server's `.env` (values are never printed), labels the
+database node and deploys `taskswarm` on port 8080 with demo data.
+
+### Verified results
+
+| Test | What was done | Result |
+|------|---------------|--------|
+| Spread | `docker stack ps taskswarm` | replicas on all three nodes; MySQL on the labelled manager |
+| Routing mesh | `curl http://<any-node-ip>:8080/api/ready` | ready through the manager **and** both workers |
+| Load balancing | 12 requests | split 6/6 between the two backend replicas |
+| Scaling | `docker service scale taskswarm_backend=4` | 4/4 on three nodes, 16 requests split 4/4/4/4 |
+| Self-healing | `docker kill` one backend container | Swarm reported 3/4 and started a replacement within seconds |
+| **Node failure** | Docker stopped on worker-2 (2 backends, 1 frontend, 1 proxy) | node `Down`; its tasks rescheduled to the other nodes in ~30 s; **40/40 requests OK** during the failure |
+| Automatic rollback | `docker service update --image nginxinc/nginx-unprivileged:1.28-alpine taskswarm_backend` | "update rolled back due to failure"; image back to `taskmgr-backend:8-8db6344`; requests stayed 200 |
+
+### Lesson: the health check belongs in the stack file
+
+The first rollback test kept the broken image: Swarm only rolls back when a new task **fails**, and the health check
+lived only in our backend image. The nginx test image has no health check, so its tasks looked "running" and the
+update was accepted. The backend service now defines its own `healthcheck:` in `swarm/docker-stack.yml`, which Swarm
+applies to whatever image is deployed; an image that does not answer `/api/health` never becomes healthy, the update
+fails and Swarm rolls back automatically.
+
+### Operating the cluster
+
+```bash
+docker node ls                                   # three nodes Ready, one Leader
+docker stack services taskswarm                  # replicas per service
+docker stack ps taskswarm --filter desired-state=running   # which node runs what
+docker service scale taskswarm_backend=4
+docker service rollback taskswarm_backend
+./scripts/aws/swarm-ec2-deploy.sh --remove       # remove the stack (secrets, registry and volume kept)
+```
+
+Workers can be stopped when not needed (`aws ec2 stop-instances`); after a start they rejoin automatically and
+Swarm schedules tasks on them again. To spread tasks evenly after a node returns:
+`docker service update --force taskswarm_backend`.
+
+### Single-host / other clusters
+
+For another multi-node cluster without the private registry, push the images to Docker Hub and set
+`BACKEND_IMAGE=yourname/taskmgr-backend` etc. before `docker stack deploy -c swarm/docker-stack.yml --with-registry-auth taskmgr`.
+`scripts/swarm-deploy.sh` does the label/secrets/deploy steps using `.env` on a host that runs only Swarm.
 
 ## 4. Single-node demo on Docker Desktop (Windows)
 
@@ -118,7 +181,8 @@ docker service inspect taskmgr_backend --format '{{.Spec.TaskTemplate.ContainerS
 Automatic (failure_action: rollback): deploy an image whose health check fails, e.g.
 ```powershell
 docker service update --image nginxinc/nginx-unprivileged:1.28-alpine taskmgr_backend
-docker service ps taskmgr_backend        # new task fails health check -> update paused -> rolled back
+docker service ps taskmgr_backend        # new task never becomes healthy -> update fails -> rolled back
+# (works because the backend health check is defined in the stack file; see section 3)
 ```
 
 ### Cleanup

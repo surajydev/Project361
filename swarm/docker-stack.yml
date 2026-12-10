@@ -16,7 +16,7 @@
 #   (or use scripts/swarm-deploy.sh / scripts/swarm-deploy.ps1)
 # =============================================================================
 
-x-backend-image: &backend_image ${BACKEND_IMAGE:-taskmgr-backend}:${BACKEND_TAG:-${IMAGE_TAG:-local}}
+x-backend-image: &backend_image ${BACKEND_IMAGE:-taskmgr-backend}:${IMAGE_TAG:-local}
 
 services:
   mysql:
@@ -61,7 +61,7 @@ services:
       DB_USER: taskuser
       DB_PASSWORD_FILE: /run/secrets/taskmgr_db_password
       SEED_DEMO_DATA: "${SEED_DEMO_DATA:-false}"
-      IMAGE_TAG: ${BACKEND_TAG:-${IMAGE_TAG:-local}}
+      IMAGE_TAG: ${IMAGE_TAG:-local}
       GIT_COMMIT: ${GIT_COMMIT:-}
       DEPLOY_PLATFORM: docker-swarm
       DEPLOYED_AT: ${DEPLOYED_AT:-}
@@ -70,8 +70,15 @@ services:
     networks:
       - app_net
       - data_net
-    # The image's HEALTHCHECK (/api/health) is used by Swarm to decide when a
-    # new replica is ready during rolling updates.
+    # Health check at service level (not only in the image): Swarm applies it to
+    # whatever image is deployed, so a new version that does not answer
+    # /api/health never becomes healthy, the update fails and Swarm rolls back.
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     deploy:
       replicas: 2
       update_config:
@@ -93,7 +100,7 @@ services:
           memory: 256M
 
   frontend:
-    image: ${FRONTEND_IMAGE:-taskmgr-frontend}:${FRONTEND_TAG:-${IMAGE_TAG:-local}}
+    image: ${FRONTEND_IMAGE:-taskmgr-frontend}:${IMAGE_TAG:-local}
     networks:
       - app_net
     deploy:
@@ -111,7 +118,7 @@ services:
           memory: 64M
 
   proxy:
-    image: ${PROXY_IMAGE:-taskmgr-proxy}:${PROXY_TAG:-${IMAGE_TAG:-local}}
+    image: ${PROXY_IMAGE:-taskmgr-proxy}:${IMAGE_TAG:-local}
     configs:
       - source: nginx_conf
         target: /etc/nginx/nginx.conf

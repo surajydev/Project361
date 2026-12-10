@@ -137,6 +137,19 @@ See [`MONITORING.md` §6](MONITORING.md#6-amazon-cloudwatch-aws-deployment): def
 - [ ] `sudo dnf update -y` regularly; IMDSv2 required.
 - [ ] The app has **no authentication** — restrict port 80 to known IPs except during a short demo.
 
+### 8.1 Security group of the live deployment
+
+| Port | Source | Purpose |
+|------|--------|---------|
+| 22 | admin IP; AWS-managed prefix list `com.amazonaws.ap-south-1.ec2-instance-connect` | SSH from the laptop; **EC2 Instance Connect** (console "Connect" button) |
+| 80 | admin IP | Application (Compose) |
+| 8080 | admin IP | Application on the Docker Swarm cluster (stack `taskswarm`) |
+| 8081 | admin IP; GitHub hook IPv4 ranges | Jenkins UI and GitHub webhook |
+| 2377/tcp, 7946/tcp+udp, 4789/udp | the security group itself | Swarm management, gossip and overlay traffic between cluster nodes only |
+
+The admin IP changes with the network; update the four admin rules when it does. The Swarm cluster (manager + two
+t3.micro workers) is described in [SWARM_ORCHESTRATION.md](SWARM_ORCHESTRATION.md#3-multi-node-cluster-on-aws-ec2-live).
+
 ## 9. Cleanup (stop all charges)
 
 ```bash
@@ -148,7 +161,7 @@ In the console / CLI, delete in this order:
 2. Log groups: `aws logs delete-log-group --log-group-name /taskmgr/app` (and `/taskmgr/ec2/*`)
 3. SNS topic: `aws sns delete-topic --topic-arn arn:aws:sns:REGION:ACCOUNT_ID:taskmgr-alarms`
 4. RDS: `aws rds delete-db-instance --db-instance-identifier <id> --skip-final-snapshot` (or keep a final snapshot — snapshots also cost)
-5. EC2: terminate the instance(s); release any **Elastic IP**; delete unattached **EBS volumes** and snapshots
+5. EC2: terminate the instance(s), including the two Swarm workers (`Role=swarm-worker`); release any **Elastic IP**; delete unattached **EBS volumes** and snapshots
 6. S3: `aws s3 rm s3://$BUCKET --recursive && aws s3api delete-bucket --bucket $BUCKET`
 7. Security groups `sg-taskmgr-db`, `sg-taskmgr-web`; IAM role `taskmgr-ec2-role` and its inline policy; key pair
 8. Billing → Bills / Cost Explorer next day: confirm nothing is still running. Consider an AWS Budget alert (e.g. $5).

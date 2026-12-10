@@ -231,8 +231,10 @@ docker service update --image taskmgr-backend:v2 taskmgr_backend    # rolling up
 docker service rollback taskmgr_backend
 .\scripts\swarm-deploy.ps1 -Remove
 ```
-Docker Desktop is a **single-node** swarm; multi-node needs several Linux hosts. Full guide:
-[docs/SWARM_ORCHESTRATION.md](docs/SWARM_ORCHESTRATION.md).
+Docker Desktop is a **single-node** swarm. On AWS the stack runs **live on a three-node Swarm** (the EC2 server as
+manager plus two t3.micro workers) as stack `taskswarm` on port 8080, deployed with
+[scripts/aws/swarm-ec2-deploy.sh](scripts/aws/swarm-ec2-deploy.sh); scaling, self-healing, node failure and automatic
+rollback were verified there. Full guide: [docs/SWARM_ORCHESTRATION.md](docs/SWARM_ORCHESTRATION.md).
 
 ## 17. AWS deployment
 
@@ -283,7 +285,7 @@ AWS: follow the deletion checklist in [docs/AWS_DEPLOYMENT.md §9](docs/AWS_DEPL
 * **No authentication/authorisation.** The app is meant for a controlled demonstration environment. Do not expose it publicly for longer than a demo; restrict access by IP/security group.
 * **No HTTPS** in the provided configs (no fabricated certificates). Use an ALB + ACM or Let's Encrypt in a real deployment.
 * **Single MySQL instance**; high availability would require RDS Multi-AZ or MySQL replication.
-* **Swarm on Docker Desktop is single-node**; node failover requires a real multi-node Linux cluster.
+* **Swarm on Docker Desktop is single-node**; node failover is shown on the three-node AWS cluster, which has a single manager.
 * **GitHub webhook** needs a publicly reachable Jenkins; on a laptop use Poll SCM or a tunnel.
 * **No Alertmanager**: Prometheus alerts are visible in its UI but not sent anywhere.
 * **cAdvisor/node-exporter on Docker Desktop** report the Docker Desktop VM, not Windows; container metrics may be incomplete on some Docker Desktop versions.

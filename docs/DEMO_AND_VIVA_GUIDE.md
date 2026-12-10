@@ -549,8 +549,23 @@ when, the result and how long it took.
 - **Placement constraint:** MySQL pinned to a labelled node so its volume doesn't move.
 - **Scaling:** `docker service scale taskmgr_backend=4`; the DevOps page's load-balancing probe then shows several containers.
 
-> The live AWS deployment uses **Docker Compose on one server**. The Swarm stack is provided and documented but was
-> not run on a multi-node AWS cluster (a single-node swarm cannot show node failover).
+**Where it runs:** the production site (port 80) uses **Docker Compose** on the main server, deployed by Jenkins.
+The Swarm stack runs **live on a three-node cluster on AWS** – the main server is the manager, plus two t3.micro
+workers – as stack `taskswarm` on **http://13.207.227.95:8080**, with its own database
+([details](SWARM_ORCHESTRATION.md#3-multi-node-cluster-on-aws-ec2-live)).
+
+**Demo (on the manager, e.g. via EC2 → Connect):**
+```bash
+docker node ls                                              # 3 nodes Ready, 1 Leader
+docker stack ps taskswarm --filter desired-state=running    # copies spread over the nodes
+docker service scale taskswarm_backend=4                    # scaling
+docker kill $(docker ps -q --filter name=taskswarm_backend | head -1)   # self-healing
+docker service ps taskswarm_backend                         # a replacement appears
+docker service scale taskswarm_backend=2                    # back to normal
+```
+Load balancing: open http://13.207.227.95:8080/#/devops and press **Send 12 requests**.
+Proven on the cluster: a worker was taken down and all 40 requests during the failure succeeded while Swarm moved
+its copies to the other nodes; a broken image was rolled back automatically.
 
 ---
 
@@ -647,8 +662,10 @@ Tip: before the demo, start the instance, check your IP is allowed, run the smok
 ## 21. Honest limitations (say these before you are asked)
 - **No login/authentication** – access is restricted only by the firewall; not for public use.
 - **No HTTPS** – plain HTTP; next step is a domain with a TLS certificate.
-- **Single server and a MySQL container** – no high availability; RDS and multi-node Swarm are documented next steps.
-- **Swarm** is provided but not run on a multi-node AWS cluster.
+- **Single production server and a MySQL container** – the live site has no high availability; RDS and moving the
+  production deployment to the Swarm cluster are the next steps.
+- **Swarm** runs on a small three-node cluster with one manager; a production cluster would have three managers
+  (a single manager is a single point of control-plane failure).
 - **Jenkins on the app server** with Docker socket access (root-equivalent) – a separate build agent is better.
 - **Images built on the server**, not pushed to a registry (Docker Hub push exists but is disabled).
 - **Prometheus alerts** have no Alertmanager notifications (CloudWatch alarms do e-mail).

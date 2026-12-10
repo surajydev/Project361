@@ -31,3 +31,6 @@ data/
 db_data/
 prometheus_data/
 grafana_data/
+
+# Office lock files (created while a document is open)
+~$*
