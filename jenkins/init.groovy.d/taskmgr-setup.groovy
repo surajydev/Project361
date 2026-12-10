@@ -54,7 +54,8 @@ def envFile = new File(setupDir, 'app.env')
 if (envFile.exists()) {
   def store = SystemCredentialsProvider.getInstance()
   def creds = store.getCredentials()
-  creds.removeAll { it.id == 'taskmgr-env-file' }
+  // The store is a CopyOnWriteArrayList: its iterator cannot remove, so collect first.
+  creds.removeAll(creds.findAll { it.id == 'taskmgr-env-file' })
   creds.add(new FileCredentialsImpl(CredentialsScope.GLOBAL, 'taskmgr-env-file',
       'Production .env for the deploy stage', 'app.env', SecretBytes.fromBytes(envFile.bytes)))
   store.save()

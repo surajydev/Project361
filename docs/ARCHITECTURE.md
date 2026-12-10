@@ -28,7 +28,7 @@
 |-----------|-------|------|----------------|
 | proxy | `taskmgr-proxy` (nginx-unprivileged 1.28) | Single entry point; routes `/api/*` → backend, `/*` → frontend; blocks `/metrics` publicly | `${APP_PORT:-8080}` |
 | frontend | `taskmgr-frontend` | Serves the Vite production build | none |
-| backend | `taskmgr-backend` (node:22-alpine) | REST API, schema migration, Prometheus metrics | `127.0.0.1:5000` (debug/CI only) |
+| backend | `taskmgr-backend` (node:22-alpine) | REST API, schema migration, Prometheus metrics | none (3 replicas, reached only through the proxy) |
 | mysql | `mysql:8.4` (LTS) | Persistent task store | none |
 
 ## 2. Backend design

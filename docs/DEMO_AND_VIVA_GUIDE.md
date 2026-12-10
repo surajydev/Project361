@@ -270,7 +270,7 @@ status, title`. An id that is not a number → 400 before the database is touche
 | Item | Value |
 |---|---|
 | Engine | MySQL 8.4 (LTS), container `mysql`, image `mysql:8.4` |
-| Database / user | `task_db` / `taskuser` (passwords are random, in `~/taskmgr/.env` on the server, never in Git) |
+| Database / user | `task_db` / `admin` (the live server's credentials are in `~/taskmgr/.env` and the Jenkins `taskmgr-env-file` credential, never in Git; the code's default user is `taskuser`) |
 | Table | one table: `tasks` |
 | Storage | Docker named volume `taskmgr_db_data` → data survives container restarts, redeploys and instance stop/start |
 | Network | only on `data_net`, an **internal** Docker network – no port published, only the backend can reach it |

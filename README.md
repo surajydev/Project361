@@ -114,7 +114,7 @@ copy .env.example .env                    # edit passwords (any strong values)
 docker compose up -d --build --wait       # first build downloads base images, can take several minutes
 docker compose ps                         # all services "healthy"
 ```
-Open **<http://localhost:8080>**. Backend health: <http://localhost:5000/api/health>.
+Open **<http://localhost:8080>**. Backend health: <http://localhost:8080/api/health> (through the proxy, which load-balances across the backend replicas).
 
 ## 9. Environment variables
 
@@ -126,7 +126,7 @@ Open **<http://localhost:8080>**. Backend health: <http://localhost:5000/api/hea
 | `DB_NAME`, `DB_USER` | `task_db`, `taskuser` | database / user |
 | `SEED_DEMO_DATA` | `true` in example | insert 5 sample tasks once, only into an empty database |
 | `APP_PORT` | `8080` | public port of the proxy |
-| `BACKEND_PORT` | `5000` | backend on 127.0.0.1 (debug/CI) |
+| `BACKEND_REPLICAS` | `3` | number of backend containers behind the Nginx proxy |
 | `BACKEND_IMAGE`, `FRONTEND_IMAGE`, `PROXY_IMAGE`, `IMAGE_TAG` | `taskmgr-*`, `local` | image names/tag (Jenkins overrides) |
 | `GRAFANA_ADMIN_PASSWORD` | – (required for monitoring) | Grafana admin login |
 | `JENKINS_PUBLIC_URL`, `AWS_REGION`, `CLOUDWATCH_LOG_GROUP` | empty | optional integrations shown on the DevOps page |
@@ -259,7 +259,7 @@ retention, alarms with SNS and missing-data behaviour: [docs/MONITORING.md §6](
 |---------|-----|
 | `required variable DB_PASSWORD is missing` | `copy .env.example .env` and set passwords |
 | Docker commands fail: `cannot find dockerDesktopLinuxEngine` | Start Docker Desktop and wait until it says *Engine running* |
-| `port is already allocated` | Change `APP_PORT` (or `BACKEND_PORT`) in `.env` |
+| `port is already allocated` | Change `APP_PORT` in `.env` |
 | Backend unhealthy, logs `ER_ACCESS_DENIED_ERROR` | `.env` password changed after the DB volume was created; restore it or `docker compose down -v` (deletes data) |
 | UI banner "Backend API unreachable" / HTTP 502 | `docker compose ps`; `docker compose logs backend` |
 | Dashboard "Database unavailable" | `docker compose ps mysql`; `docker compose logs mysql` |

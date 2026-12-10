@@ -101,7 +101,7 @@ Open **<http://localhost:8080>** in your browser.
    - Inspect **Live endpoint checks** (`GET /api/health`, `GET /api/ready`, `GET /api/devops/status` with real HTTP status codes and latency in ms).
    - Inspect **Backend runtime** (Node version, container hostname, RSS/heap memory, uptime) and **Database** (`Connected`, engine, host, TLS status).
    - Inspect **Deployment metadata** (shows `No pipeline metadata` when started locally via Compose, or commit/build/tag when deployed by Jenkins).
-   - Click **Send 12 requests** in **Load-balancing probe** to see `X-Served-By` container hostname distribution (1 container under Compose; multiple replicas under Swarm).
+   - Click **Send 12 requests** in **Load-balancing probe** to see `X-Served-By` container hostname distribution (3 backend replicas under Compose, including the live AWS deployment; scalable replicas under Swarm).
 
 ---
 

@@ -246,8 +246,8 @@ export default function DevOpsPage() {
               </button>
             </div>
             <p className="muted small">
-              Each backend response carries an <code>X-Served-By</code> header with the container hostname. With Docker Compose you will see one
-              container; with the Swarm stack scaled to several replicas, requests spread across them.
+              Each backend response carries an <code>X-Served-By</code> header with the container hostname. The Docker Compose deployment runs
+              three backend replicas (Swarm runs two, scalable), and the Nginx proxy spreads requests across them.
             </p>
             {lb && (
               <ul className="lb-list">

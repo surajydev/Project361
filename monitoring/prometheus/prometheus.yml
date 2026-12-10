@@ -14,12 +14,19 @@ rule_files:
 
 scrape_configs:
   # Express backend: HTTP metrics, Node.js process metrics, task counts.
+  # The backend runs several replicas. A static "backend:5000" target would hit
+  # a different replica on each scrape, so instead Docker's DNS is asked for
+  # every replica's IP and each one is scraped as its own target.
   - job_name: taskmgr-backend
     metrics_path: /metrics
-    static_configs:
-      - targets: ["backend:5000"]
-        labels:
-          service: backend
+    dns_sd_configs:
+      - names: ["backend"]
+        type: A
+        port: 5000
+        refresh_interval: 15s
+    relabel_configs:
+      - target_label: service
+        replacement: backend
 
   - job_name: prometheus
     static_configs:

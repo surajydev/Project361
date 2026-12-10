@@ -59,7 +59,7 @@ docker push yourname/taskmgr-backend:$TAG
 
 * `taskmgr_app_net` (bridge): proxy, frontend, backend (and monitoring). Containers reach each other by **service name** (`backend:5000`, `frontend:8080`) via Docker's embedded DNS (127.0.0.11).
 * `taskmgr_data_net` (bridge, `internal: true`): backend and MySQL only. MySQL is not published and has no internet route.
-* Only the proxy is published on all interfaces. The backend is published on `127.0.0.1:5000` for debugging and the Jenkins health check.
+* Only the proxy is published. The backend runs `BACKEND_REPLICAS` (default 3) containers with no host port; Nginx load-balances across them, and `docker compose exec backend ...` reaches one directly (used by the Jenkins verification).
 
 ## Persistence
 

@@ -662,7 +662,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (status) (max by (status, instance) (app_tasks))",
+          "expr": "max by (status) (app_tasks)",
           "legendFormat": "{{status}}",
           "refId": "A",
           "range": true
