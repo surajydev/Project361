@@ -109,8 +109,8 @@ changes, your IP changes and the site stops loading until the rule is updated.
 └────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-9 containers run on the server: `proxy`, `frontend`, `backend`, `mysql`, `prometheus`, `grafana`, `node-exporter`,
-`cadvisor`, `jenkins`.
+11 containers run on the server: `proxy`, `frontend`, **3 × `backend`** (load-balanced replicas), `mysql`, `prometheus`,
+`grafana`, `node-exporter`, `cadvisor`, `jenkins`.
 
 ### 3.2 How code reaches the server
 
@@ -597,7 +597,7 @@ curl -4 https://checkip.amazonaws.com                                          #
 ssh -i ~/.ssh/taskmgr-key.pem ec2-user@13.207.227.95
 
 # --- on the server ---
-docker ps                                            # 9 containers and their health
+docker ps                                            # 11 containers (3 backend replicas) and their health
 cd ~/taskmgr
 C="docker compose -f docker-compose.yml -f docker-compose.monitoring.yml -f docker-compose.cloudwatch.yml"
 $C ps                                                # status of the stack
