@@ -17,6 +17,15 @@ function getPool() {
       connectTimeout: config.db.connectTimeout,
       waitForConnections: true,
       queueLimit: 0,
+      // Keep idle pooled connections alive. In Docker Swarm, service traffic goes
+      // through the IPVS load balancer, which silently drops TCP connections that
+      // are idle for ~15 minutes; the next query on such a connection fails with
+      // ECONNRESET. TCP keep-alive probes stop that, and surplus idle connections
+      // are closed after a minute.
+      enableKeepAlive: true,
+      keepAliveInitialDelay: 10000,
+      maxIdle: 2,
+      idleTimeout: 60000,
       // Return DATE columns as 'YYYY-MM-DD' strings so due dates never shift
       // across time zones between MySQL, Node.js and the browser.
       dateStrings: ['DATE'],
